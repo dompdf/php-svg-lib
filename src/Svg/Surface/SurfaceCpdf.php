@@ -442,28 +442,8 @@ class SurfaceCpdf implements SurfaceInterface
             if ($method === "curveTo" || $method === "quadTo") {
                 // Add the extrema of the curve between its end points
                 $p = array_merge($current, $args);
-                foreach (array(0, 1) as $axis) {
-                    list($p0, $p1, $p2, $p3) = array($p[$axis], $p[$axis + 2], $p[$axis + 4], $p[$axis + 6]);
-                    $a = ($p1 - $p0) - 2 * ($p2 - $p1) + ($p3 - $p2);
-                    $b = 2 * (($p2 - $p1) - ($p1 - $p0));
-                    $c = $p1 - $p0;
-                    $disc = $b * $b - 4 * $a * $c;
-                    $roots = abs($a) < 1e-12 ? ($b != 0 ? array(-$c / $b) : array()) : ($disc < 0 ? array() : array(
-                        (-$b + sqrt($disc)) / (2 * $a),
-                        (-$b - sqrt($disc)) / (2 * $a)
-                    ));
-                    foreach ($roots as $t) {
-                        if ($t > 0 && $t < 1) {
-                            $u = 1 - $t;
-                            $value = $u * $u * $u * $p0 + 3 * $u * $u * $t * $p1 + 3 * $u * $t * $t * $p2 + $t * $t * $t * $p3;
-                            if ($axis === 0) {
-                                $xs[] = $value;
-                            } else {
-                                $ys[] = $value;
-                            }
-                        }
-                    }
-                }
+                $xs = array_merge($xs, self::getCurveExtrema($p[0], $p[2], $p[4], $p[6]));
+                $ys = array_merge($ys, self::getCurveExtrema($p[1], $p[3], $p[5], $p[7]));
                 $args = array_slice($args, 4);
             }
 
@@ -475,6 +455,44 @@ class SurfaceCpdf implements SurfaceInterface
         }
 
         return $xs ? array(min($xs), min($ys), max($xs), max($ys)) : array(0, 0, 0, 0);
+    }
+
+    /**
+     * Get the extrema of a cubic Bézier curve between its end points, for
+     * one coordinate
+     *
+     * @param float $p0 The start point
+     * @param float $p1 The first control point
+     * @param float $p2 The second control point
+     * @param float $p3 The end point
+     *
+     * @return float[]
+     */
+    private static function getCurveExtrema($p0, $p1, $p2, $p3)
+    {
+        // Roots of the derivative
+        $a = ($p1 - $p0) - 2 * ($p2 - $p1) + ($p3 - $p2);
+        $b = 2 * (($p2 - $p1) - ($p1 - $p0));
+        $c = $p1 - $p0;
+        $roots = array();
+        if (abs($a) >= 1e-12) {
+            $disc = $b * $b - 4 * $a * $c;
+            if ($disc >= 0) {
+                $roots = array((-$b + sqrt($disc)) / (2 * $a), (-$b - sqrt($disc)) / (2 * $a));
+            }
+        } elseif ($b != 0) {
+            $roots = array(-$c / $b);
+        }
+
+        $values = array();
+        foreach ($roots as $t) {
+            if ($t > 0 && $t < 1) {
+                $u = 1 - $t;
+                $values[] = $u * $u * $u * $p0 + 3 * $u * $u * $t * $p1 + 3 * $u * $t * $t * $p2 + $t * $t * $t * $p3;
+            }
+        }
+
+        return $values;
     }
 
     /**
@@ -513,11 +531,13 @@ class SurfaceCpdf implements SurfaceInterface
         $this->style = $style;
         $canvas = $this->canvas;
 
-        if ($stroke = $this->getPaintColor($style->stroke)) {
+        $stroke = $this->getPaintColor($style->stroke);
+        if ($stroke) {
             $canvas->setStrokeColor(array((float)$stroke[0]/255, (float)$stroke[1]/255, (float)$stroke[2]/255), true);
         }
 
-        if ($fill = $this->getPaintColor($style->fill)) {
+        $fill = $this->getPaintColor($style->fill);
+        if ($fill) {
             $canvas->setColor(array((float)$fill[0]/255, (float)$fill[1]/255, (float)$fill[2]/255), true);
         }
 

@@ -314,6 +314,48 @@ class Document extends AbstractTag
      */
     protected function collectGradients()
     {
+        list($gradients, $styles) = $this->parseGradients();
+        $gradients = $this->resolveStops($gradients, $styles);
+
+        foreach ($gradients as $id => $gradient) {
+            // Inherit attributes and stops from referenced gradients
+            $seen = array($id => true);
+            $ref = ltrim($gradient["attributes"]["href"] ?? $gradient["attributes"]["xlink:href"] ?? "", "#");
+
+            while (isset($gradients[$ref]) && !isset($seen[$ref])) {
+                $seen[$ref] = true;
+                $parent = $gradients[$ref];
+                $gradient["attributes"] += $parent["attributes"];
+                $gradient["stops"] = $gradient["stops"] ?: $parent["stops"];
+                $ref = ltrim($parent["attributes"]["href"] ?? $parent["attributes"]["xlink:href"] ?? "", "#");
+            }
+
+            // Offsets are clamped, and never decrease
+            $max = 0.0;
+            foreach ($gradient["stops"] as $i => $stop) {
+                $max = $gradient["stops"][$i][0] = max($max, min(1.0, $stop[0]));
+            }
+
+            $colors = array_column($gradient["stops"], 1) ?: array(array(0, 0, 0));
+            $gradient["color"] = array_map(function (...$values) {
+                return array_sum($values) / count($values) * 255;
+            }, ...$colors);
+
+            $gradients[$id] = $gradient;
+        }
+
+        return $gradients;
+    }
+
+    /**
+     * Read the gradient elements and style sheets of the document
+     *
+     * @return array[] The gradients by id, with each stop as list of the stop
+     *                 element and its ancestors as `[name, attributes]`, and
+     *                 the contents of the style elements
+     */
+    private function parseGradients()
+    {
         $gradients = array();
         $styles = array();
         $current = null;
@@ -364,7 +406,20 @@ class Document extends AbstractTag
             xml_parser_free($parser);
         }
 
-        // Resolve the stop properties along the ancestors of each stop
+        return array($gradients, $styles);
+    }
+
+    /**
+     * Resolve the offset, color and opacity of the gradient stops
+     *
+     * @param array[]  $gradients The gradients, see {@see Document::parseGradients()}
+     * @param string[] $styles    The contents of the style elements
+     *
+     * @return array[] The gradients with resolved stops
+     */
+    private function resolveStops(array $gradients, array $styles)
+    {
+        // The stop properties are resolved along the ancestors of each stop
         $styleSheets = array();
         foreach ($styles as $css) {
             $styleSheets[] = (new \Sabberworm\CSS\Parser($css))->parse();
@@ -383,33 +438,6 @@ class Document extends AbstractTag
                     max(0, min(1, $props["stop-opacity"] * $color[3]))
                 );
             }
-        }
-
-        foreach ($gradients as $id => $gradient) {
-            // Inherit attributes and stops from referenced gradients
-            $seen = array($id => true);
-            $ref = ltrim($gradient["attributes"]["href"] ?? $gradient["attributes"]["xlink:href"] ?? "", "#");
-
-            while (isset($gradients[$ref]) && !isset($seen[$ref])) {
-                $seen[$ref] = true;
-                $parent = $gradients[$ref];
-                $gradient["attributes"] += $parent["attributes"];
-                $gradient["stops"] = $gradient["stops"] ?: $parent["stops"];
-                $ref = ltrim($parent["attributes"]["href"] ?? $parent["attributes"]["xlink:href"] ?? "", "#");
-            }
-
-            // Offsets are clamped, and never decrease
-            $max = 0.0;
-            foreach ($gradient["stops"] as $i => $stop) {
-                $max = $gradient["stops"][$i][0] = max($max, min(1.0, $stop[0]));
-            }
-
-            $colors = array_column($gradient["stops"], 1) ?: array(array(0, 0, 0));
-            $gradient["color"] = array_map(function (...$values) {
-                return array_sum($values) / count($values) * 255;
-            }, ...$colors);
-
-            $gradients[$id] = $gradient;
         }
 
         return $gradients;

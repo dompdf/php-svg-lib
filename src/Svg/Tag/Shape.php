@@ -101,70 +101,37 @@ class Shape extends AbstractTag
         }
 
         $attributes = $gradient["attributes"];
-        $userSpace = ($attributes["gradientunits"] ?? "") === "userSpaceOnUse";
-        list($x1, $y1, $x2, $y2) = $bbox;
-
-        if ($userSpace) {
-            // Percentages refer to the viewBox, or the document size
-            $matrix = array(1, 0, 0, 1, 0, 0);
-            $viewBox = preg_split('/[\s,]+/', trim($this->document->attributes["viewbox"] ?? ""));
-            $width = (float) (count($viewBox) === 4 ? $viewBox[2] : $this->document->getWidth());
-            $height = (float) (count($viewBox) === 4 ? $viewBox[3] : $this->document->getHeight());
-        } else {
-            // Not applicable to shapes without width or height
-            if ($x2 - $x1 == 0 || $y2 - $y1 == 0) {
-                return null;
-            }
-
-            $matrix = array($x2 - $x1, 0, 0, $y2 - $y1, $x1, $y1);
-            $width = 1;
-            $height = 1;
+        $space = $this->getGradientSpace($attributes, $bbox);
+        if ($space === null) {
+            return null;
         }
+        list($matrix, $width, $height) = $space;
 
         if (isset($attributes["gradienttransform"])) {
             $matrix = self::multiplyMatrix(self::parseTransform($attributes["gradienttransform"]), $matrix);
         }
 
-        // Percentages refer to the bounding box or the viewport
-        $length = function ($name, $default, $reference) use ($attributes) {
-            return $this->convertSize(trim($attributes[$name] ?? $default), $reference);
-        };
-
         if ($gradient["type"] === "lineargradient") {
             $type = 2;
             $coords = array(
-                $length("x1", "0%", $width),
-                $length("y1", "0%", $height),
-                $length("x2", "100%", $width),
-                $length("y2", "0%", $height)
+                $this->getGradientLength($attributes, "x1", "0%", $width),
+                $this->getGradientLength($attributes, "y1", "0%", $height),
+                $this->getGradientLength($attributes, "x2", "100%", $width),
+                $this->getGradientLength($attributes, "y2", "0%", $height)
             );
+            $extent = $coords[0] != $coords[2] || $coords[1] != $coords[3];
         } else {
             $type = 3;
-            $diagonal = sqrt(($width ** 2 + $height ** 2) / 2);
-            $cx = $length("cx", "50%", $width);
-            $cy = $length("cy", "50%", $height);
-            $r = $length("r", "50%", $diagonal);
-            $fx = $length("fx", $attributes["cx"] ?? "50%", $width);
-            $fy = $length("fy", $attributes["cy"] ?? "50%", $height);
-            $fr = $length("fr", "0%", $diagonal);
-
-            if ($r < 0) {
+            $coords = $this->getRadialCoords($attributes, $width, $height);
+            if ($coords === null) {
                 return null;
             }
-
-            // A focal point outside of the end circle is moved onto its edge
-            $distance = hypot($fx - $cx, $fy - $cy);
-            if ($distance > $r * self::FOCAL_EDGE && $r > 0) {
-                $fx = $cx + ($fx - $cx) * $r * self::FOCAL_EDGE / $distance;
-                $fy = $cy + ($fy - $cy) * $r * self::FOCAL_EDGE / $distance;
-            }
-
-            $coords = array($fx, $fy, $fr, $cx, $cy, $r);
+            $extent = $coords[5] != 0;
         }
 
         // A gradient without extent is painted with the color of the last stop
         $stops = $gradient["stops"];
-        if ($type === 2 ? $coords[0] == $coords[2] && $coords[1] == $coords[3] : $coords[5] == 0) {
+        if (!$extent) {
             $type = 2;
             $coords = array(0, 0, 1, 0);
             $stops = array(end($stops));
@@ -178,6 +145,89 @@ class Shape extends AbstractTag
             "spread" => $attributes["spreadmethod"] ?? "pad",
             "bbox" => $bbox
         );
+    }
+
+    /**
+     * Get the coordinate system of a gradient
+     *
+     * @param array   $attributes The attributes of the gradient
+     * @param float[] $bbox       The bounding box of the shape as `[x1, y1, x2, y2]`
+     *
+     * @return array|null The matrix from gradient space to user space, and the width and
+     *                    height that percentages refer to, or null if the gradient is
+     *                    not applicable
+     */
+    private function getGradientSpace($attributes, $bbox)
+    {
+        if (($attributes["gradientunits"] ?? "") === "userSpaceOnUse") {
+            // Percentages refer to the viewBox, or the document size
+            $viewBox = preg_split('/[\s,]+/', trim($this->document->attributes["viewbox"] ?? ""));
+            $hasViewBox = count($viewBox) === 4;
+
+            return array(
+                array(1, 0, 0, 1, 0, 0),
+                (float) ($hasViewBox ? $viewBox[2] : $this->document->getWidth()),
+                (float) ($hasViewBox ? $viewBox[3] : $this->document->getHeight())
+            );
+        }
+
+        // Not applicable to shapes without width or height
+        list($x1, $y1, $x2, $y2) = $bbox;
+        if ($x2 - $x1 == 0 || $y2 - $y1 == 0) {
+            return null;
+        }
+
+        // Percentages refer to the bounding box
+        return array(array($x2 - $x1, 0, 0, $y2 - $y1, $x1, $y1), 1, 1);
+    }
+
+    /**
+     * Get the geometry of a radial gradient
+     *
+     * @param array $attributes The attributes of the gradient
+     * @param float $width      The width that percentages refer to
+     * @param float $height     The height that percentages refer to
+     *
+     * @return float[]|null The focal point and radius, and the center and radius, as
+     *                      `[fx, fy, fr, cx, cy, r]`, or null if the radius is negative
+     */
+    private function getRadialCoords($attributes, $width, $height)
+    {
+        $diagonal = sqrt(($width ** 2 + $height ** 2) / 2);
+        $cx = $this->getGradientLength($attributes, "cx", "50%", $width);
+        $cy = $this->getGradientLength($attributes, "cy", "50%", $height);
+        $r = $this->getGradientLength($attributes, "r", "50%", $diagonal);
+        $fx = $this->getGradientLength($attributes, "fx", $attributes["cx"] ?? "50%", $width);
+        $fy = $this->getGradientLength($attributes, "fy", $attributes["cy"] ?? "50%", $height);
+        $fr = $this->getGradientLength($attributes, "fr", "0%", $diagonal);
+
+        if ($r < 0) {
+            return null;
+        }
+
+        // A focal point outside of the end circle is moved onto its edge
+        $distance = hypot($fx - $cx, $fy - $cy);
+        if ($distance > $r * self::FOCAL_EDGE && $r > 0) {
+            $fx = $cx + ($fx - $cx) * $r * self::FOCAL_EDGE / $distance;
+            $fy = $cy + ($fy - $cy) * $r * self::FOCAL_EDGE / $distance;
+        }
+
+        return array($fx, $fy, $fr, $cx, $cy, $r);
+    }
+
+    /**
+     * Get the length of a gradient attribute
+     *
+     * @param array  $attributes The attributes of the gradient
+     * @param string $name       The attribute name
+     * @param string $default    The value to use if the attribute is not set
+     * @param float  $reference  The length that percentages refer to
+     *
+     * @return float
+     */
+    private function getGradientLength($attributes, $name, $default, $reference)
+    {
+        return $this->convertSize(trim($attributes[$name] ?? $default), $reference);
     }
 
     /**
