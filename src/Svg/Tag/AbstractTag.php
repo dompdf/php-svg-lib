@@ -308,16 +308,19 @@ abstract class AbstractTag
                 $reference = $emRef * 0.5;
                 break;
             case "vw":
-                $reference = $this->getDocument()->getWidth();
-                break;
             case "vh":
-                $reference = $this->getDocument()->getHeight();
-                break;
             case "vmin":
-                $reference = min($this->getDocument()->getHeight(), $this->getDocument()->getWidth());
-                break;
             case "vmax":
-                $reference = max($this->getDocument()->getHeight(), $this->getDocument()->getWidth());
+                // The viewport size may not be known yet (e.g. while resolving the
+                // root element size), fall back to the given reference in that case.
+                $viewportWidth = $this->getDocument()->getWidth() ?? $pxReference;
+                $viewportHeight = $this->getDocument()->getHeight() ?? $pxReference;
+                $reference = [
+                    "vw" => $viewportWidth,
+                    "vh" => $viewportHeight,
+                    "vmin" => min($viewportWidth, $viewportHeight),
+                    "vmax" => max($viewportWidth, $viewportHeight),
+                ][$length->getUnit()];
                 break;
         }
 
