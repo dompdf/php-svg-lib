@@ -258,6 +258,12 @@ class Style
 
             list($h, $s, $l, $a) = $quad;
 
+            // getQuad() divides unitless values by 255, but the hue is an angle in degrees
+            $h = fmod($h * 255 / 360, 1);
+            if ($h < 0) {
+                $h += 1;
+            }
+
             $r = $l;
             $g = $l;
             $b = $l;
