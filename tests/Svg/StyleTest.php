@@ -38,6 +38,10 @@ class StyleTest extends TestCase
 
         $this->assertEquals(array(255.0, 0.0, 0.0, 1.0), Style::parseColor("hsl(0, 100%, 50%)"));
         $this->assertEquals(array(255.0, 0.0, 0.0, .5), Style::parseColor("hsl(0, 100%, 50%, .5)"));
+        $this->assertEquals(array(0.0, 255.0, 0.0, 1.0), Style::parseColor("hsl(120, 100%, 50%)"));
+        $this->assertEquals(array(0.0, 0.0, 255.0, 1.0), Style::parseColor("hsl(240, 100%, 50%)"));
+        $this->assertEquals(array(255.0, 0.0, 0.0, 1.0), Style::parseColor("hsl(360, 100%, 50%)"));
+        $this->assertEquals(array(255.0, 0.0, 255.0, 1.0), Style::parseColor("hsl(-60, 100%, 50%)"));
     }
 
     public function test_fromAttributes()
