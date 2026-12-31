@@ -34,10 +34,11 @@ class DocumentTest extends TestCase
         $surface->expects($this->once())->method('scale')->with(2, 2);
         $surface->method('getStyle')->willReturn(new Style());
         $surface->expects($this->once())->method('rect')->with(0, 0, 50, 25);
+        $surface->expects($this->once())->method('circle')->with(50, 25, sqrt(100 ** 2 + 50 ** 2) / sqrt(2));
 
         $document = $this->loadSvg(
             'width="200px" height="200" viewBox="10 -5 100 50"',
-            '<rect width="50%" height="50%"/>'
+            '<rect width="50%" height="50%"/><circle cx="50%" cy="50%" r="100%"/>'
         );
         $document->getDimensions();
         $document->render($surface);

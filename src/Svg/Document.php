@@ -130,7 +130,7 @@ class Document extends AbstractTag
 
     public function getDiagonal()
     {
-        return sqrt(($this->getWidth())**2 + ($this->getHeight())**2) / sqrt(2);
+        return sqrt($this->getWidth() ** 2 + $this->getHeight() ** 2) / sqrt(2);
     }
 
     public function getDimensions() {
