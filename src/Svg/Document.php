@@ -170,28 +170,16 @@ class Document extends AbstractTag
     public function handleSizeAttributes($attributes){
         if ($this->width === null) {
             if (isset($attributes["width"])) {
-                $width = $this->convertSize($attributes["width"], 400);
-                $this->width  = $width;
+                $this->width = $this->convertSize($attributes["width"], 400);
             }
-
             if (isset($attributes["height"])) {
-                $height = $this->convertSize($attributes["height"], 300);
-                $this->height = $height;
+                $this->height = $this->convertSize($attributes["height"], 300);
             }
 
-            if (isset($attributes['viewbox'])) {
-                $viewBox = preg_split('/[\s,]+/is', trim($attributes['viewbox']));
-                if (count($viewBox) === 4 && count(array_filter($viewBox, 'is_numeric')) === 4
-                    && $viewBox[2] >= 0 && $viewBox[3] >= 0) {
-                    $this->viewBox = $viewBox;
-
-                    if (!$this->width) {
-                        $this->width = $viewBox[2];
-                    }
-                    if (!$this->height) {
-                        $this->height = $viewBox[3];
-                    }
-                }
+            $this->viewBox = $this->parseViewBox($attributes);
+            if ($this->viewBox) {
+                $this->width = $this->width ?: $this->viewBox[2];
+                $this->height = $this->height ?: $this->viewBox[3];
             }
         }
 

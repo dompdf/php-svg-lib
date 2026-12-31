@@ -85,6 +85,15 @@ class DocumentTest extends TestCase
         $this->assertEquals(50, $document->getHeight());
     }
 
+    public function testMalformedViewBoxIsIgnored()
+    {
+        $surface = $this->createMock(SurfaceInterface::class);
+        $surface->expects($this->never())->method('translate');
+        $surface->expects($this->never())->method('scale');
+
+        $this->loadSvg('width="200" height="100" viewBox="0 0 invalid 10"')->render($surface);
+    }
+
     public function testNoViewBox()
     {
         $surface = $this->createMock(SurfaceInterface::class);

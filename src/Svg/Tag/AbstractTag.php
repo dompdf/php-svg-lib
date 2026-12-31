@@ -188,31 +188,39 @@ abstract class AbstractTag
         }
     }
 
+    protected function parseViewBox($attributes)
+    {
+        if (!isset($attributes["viewbox"])) {
+            return null;
+        }
+
+        $values = preg_split('/[\s,]+/', trim($attributes["viewbox"]));
+        if (count($values) !== 4 || count(array_filter($values, 'is_numeric')) !== 4) {
+            return null;
+        }
+
+        return $values[2] < 0 || $values[3] < 0 ? null : $values;
+    }
+
     /**
      * Apply a viewBox transform to the element
      *
      * @param array $attributes
      */
     protected function applyViewbox($attributes) {
-        if (!isset($attributes["viewbox"])) {
+        $viewBox = $this->parseViewBox($attributes);
+        if (!$viewBox) {
             return;
         }
 
-        $surface = $this->getDocument()->getSurface();
-        $viewBox = preg_split('/[\s,]+/is', trim($attributes['viewbox']));
-        if (count($viewBox) != 4) {
-            return;
-        }
+        $document = $this->getDocument();
+        $surface = $document->getSurface();
 
         // Computing the equivalent transform of an SVG viewport
         // https://svgwg.org/svg2-draft/coords.html#ComputingAViewportsTransform
 
         // 1. Let vb-x, vb-y, vb-width, vb-height be the min-x, min-y, width and height values of the viewBox attribute respectively.
         [$vbX, $vbY, $vbWidth, $vbHeight] = $viewBox;
-
-        if ($vbWidth < 0 || $vbHeight < 0) {
-            return;
-        }
 
         // correct solution is to not render, for now scaling to 0 below
         //if ($vbWidth == 0 || $vbHeight == 0) {
@@ -221,8 +229,8 @@ abstract class AbstractTag
         // 2. Let e-x, e-y, e-width, e-height be the position and size of the element respectively.
         $eX = $attributes["x"] ?? 0;
         $eY = $attributes["y"] ?? 0;
-        $eWidth = $attributes["width"] ?? $this->document->getWidth();
-        $eHeight = $attributes["height"] ?? $this->document->getHeight();
+        $eWidth = $attributes["width"] ?? $document->getWidth();
+        $eHeight = $attributes["height"] ?? $document->getHeight();
 
         // 3. Let align be the align value of preserveAspectRatio, or 'xMidYMid' if preserveAspectRatio is not defined.
         $preserveAspectRatio = preg_split('/\s+/', trim($attributes["preserveaspectratio"] ?? "xMidYMid meet"));
