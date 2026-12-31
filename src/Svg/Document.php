@@ -33,8 +33,6 @@ class Document extends AbstractTag
     protected $_defs_depth = 0;
     public $inDefs = false;
 
-    protected $x;
-    protected $y;
     protected $width;
     protected $height;
 
@@ -121,17 +119,18 @@ class Document extends AbstractTag
 
     public function getWidth()
     {
-        return $this->width;
+        // Percentages inside the SVG are relative to the viewBox in user units.
+        return $this->stack && $this->viewBox ? $this->viewBox[2] : $this->width;
     }
 
     public function getHeight()
     {
-        return $this->height;
+        return $this->stack && $this->viewBox ? $this->viewBox[3] : $this->height;
     }
 
     public function getDiagonal()
     {
-        return sqrt(($this->width)**2 + ($this->height)**2) / sqrt(2);
+        return sqrt($this->getWidth() ** 2 + $this->getHeight() ** 2) / sqrt(2);
     }
 
     public function getDimensions() {
@@ -171,28 +170,16 @@ class Document extends AbstractTag
     public function handleSizeAttributes($attributes){
         if ($this->width === null) {
             if (isset($attributes["width"])) {
-                $width = $this->convertSize($attributes["width"], 400);
-                $this->width  = $width;
+                $this->width = $this->convertSize($attributes["width"], 400);
             }
-
             if (isset($attributes["height"])) {
-                $height = $this->convertSize($attributes["height"], 300);
-                $this->height = $height;
+                $this->height = $this->convertSize($attributes["height"], 300);
             }
 
-            if (isset($attributes['viewbox'])) {
-                $viewBox = preg_split('/[\s,]+/is', trim($attributes['viewbox']));
-                if (count($viewBox) == 4) {
-                    $this->x = $viewBox[0];
-                    $this->y = $viewBox[1];
-
-                    if (!$this->width) {
-                        $this->width = $viewBox[2];
-                    }
-                    if (!$this->height) {
-                        $this->height = $viewBox[3];
-                    }
-                }
+            $this->viewBox = $this->parseViewBox($attributes);
+            if ($this->viewBox) {
+                $this->width = $this->width ?: $this->viewBox[2];
+                $this->height = $this->height ?: $this->viewBox[3];
             }
         }
 
@@ -248,10 +235,6 @@ class Document extends AbstractTag
 
         $parser = $this->initParser();
 
-        if ($this->x || $this->y) {
-            $surface->translate(-$this->x, -$this->y);
-        }
-
         $fp = fopen($this->filename, "r");
         while ($line = fread($fp, 8192)) {
             xml_parse($parser, $line, false);
@@ -269,6 +252,14 @@ class Document extends AbstractTag
         $this->attributes = $attributes;
 
         $this->handleSizeAttributes($attributes);
+
+        if ($this->viewBox) {
+            // The outermost viewport starts at the origin and has resolved dimensions.
+            unset($attributes["x"], $attributes["y"]);
+            $attributes["width"] = $this->width;
+            $attributes["height"] = $this->height;
+            $this->applyViewbox($attributes);
+        }
     }
 
     public function getDef($id) {
@@ -279,9 +270,6 @@ class Document extends AbstractTag
 
     private function _tagStart($parser, $name, $attributes)
     {
-        $this->x = 0;
-        $this->y = 0;
-
         $tag = null;
 
         $attributes = array_change_key_case($attributes, CASE_LOWER);
@@ -292,7 +280,7 @@ class Document extends AbstractTag
                 return;
 
             case 'svg':
-                if (count($this->attributes)) {
+                if (count($this->stack)) {
                     $tag = new Group($this, $name);
                 }
                 else {
