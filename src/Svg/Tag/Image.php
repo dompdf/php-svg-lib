@@ -7,8 +7,6 @@
 
 namespace Svg\Tag;
 
-use Svg\Style;
-
 class Image extends AbstractTag
 {
     protected $x = 0;
@@ -16,16 +14,6 @@ class Image extends AbstractTag
     protected $width = 0;
     protected $height = 0;
     protected $href = null;
-
-    protected function before($attributes)
-    {
-        parent::before($attributes);
-
-        $surface = $this->document->getSurface();
-        $surface->save();
-
-        $this->applyTransform($attributes);
-    }
 
     public function start($attributes)
     {
@@ -55,8 +43,6 @@ class Image extends AbstractTag
             $this->href = $attributes['href'];
         }
 
-        $this->document->getSurface()->transform(1, 0, 0, -1, 0, $height);
-
         $scheme = \strtolower(parse_url($this->href, PHP_URL_SCHEME) ?: "");
         if (
             $scheme === "phar" || \strtolower(\substr($this->href, 0, 7)) === "phar://"
@@ -65,11 +51,15 @@ class Image extends AbstractTag
             return;
         }
 
-        $this->document->getSurface()->drawImage($this->href, $this->x, $this->y, $this->width, $this->height);
+        // An image is drawn entirely here. Its closing tag may never arrive.
+        $surface = $this->document->getSurface();
+        $surface->save();
+        try {
+            $this->applyTransform($attributes);
+            $surface->transform(1, 0, 0, -1, 0, $height);
+            $surface->drawImage($this->href, $this->x, $this->y, $this->width, $this->height);
+        } finally {
+            $surface->restore();
+        }
     }
-
-    protected function after()
-    {
-        $this->document->getSurface()->restore();
-    }
-} 
+}
