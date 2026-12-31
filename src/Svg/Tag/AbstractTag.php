@@ -198,7 +198,7 @@ abstract class AbstractTag
             return;
         }
 
-        $surface = $this->document->getSurface();
+        $surface = $this->getDocument()->getSurface();
         $viewBox = preg_split('/[\s,]+/is', trim($attributes['viewbox']));
         if (count($viewBox) != 4) {
             return;
